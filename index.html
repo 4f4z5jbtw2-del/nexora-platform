@@ -1,1 +1,285 @@
 
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#080b14">
+
+    <title>NEXORA — Quiz Arena</title>
+    <meta name="description" content="NEXORA, plataforma internacional de competición de preguntas y conocimiento.">
+
+    <link rel="stylesheet" href="style.css">
+
+    <!-- Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <!-- Configuración y lógica -->
+    <script src="config.js" defer></script>
+    <script src="app.js" defer></script>
+</head>
+
+<body>
+
+    <div class="background-effects">
+        <div class="glow glow-one"></div>
+        <div class="glow glow-two"></div>
+        <div class="grid-overlay"></div>
+    </div>
+
+    <header class="topbar">
+        <a href="#" class="brand">
+            <span class="brand-symbol">N</span>
+            <span class="brand-name">NEXORA</span>
+        </a>
+
+        <nav class="navigation">
+            <a href="#home" class="nav-link active">Inicio</a>
+            <a href="#arena" class="nav-link">Arena</a>
+            <a href="#ranking" class="nav-link">Ranking</a>
+        </nav>
+
+        <div class="header-right">
+            <span class="connection-indicator">
+                <span id="connection-dot" class="status-dot"></span>
+                <span id="connection-status">Conectando...</span>
+            </span>
+            <button id="login-button" class="button button-outline">
+                Iniciar sesión
+            </button>
+        </div>
+    </header>
+
+    <main>
+
+        <!-- INICIO -->
+        <section id="home" class="hero section-container">
+
+            <div class="hero-content">
+                <div class="eyebrow">
+                    <span class="eyebrow-line"></span>
+                    THE NEXT GENERATION QUIZ ARENA
+                </div>
+
+                <h1>
+                    THINK.
+                    <span class="gradient-text">COMPETE.</span>
+                    DOMINATE.
+                </h1>
+
+                <p class="hero-description">
+                    Pon a prueba tus conocimientos, compite contra otros
+                    jugadores y demuestra lo que vales en la arena.
+                </p>
+
+                <div class="hero-actions">
+                    <button id="play-button" class="button button-primary">
+                        JUGAR AHORA
+                        <span>→</span>
+                    </button>
+
+                    <button id="multiplayer-button" class="button button-outline">
+                        MULTIJUGADOR
+                    </button>
+                </div>
+
+                <div class="hero-stats">
+                    <div class="stat">
+                        <strong id="player-count">---</strong>
+                        <span>JUGADORES</span>
+                    </div>
+
+                    <div class="stat-divider"></div>
+
+                    <div class="stat">
+                        <strong id="question-count">---</strong>
+                        <span>PREGUNTAS</span>
+                    </div>
+
+                    <div class="stat-divider"></div>
+
+                    <div class="stat">
+                        <strong>24/7</strong>
+                        <span>COMPETICIÓN</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hero-visual">
+                <div class="arena-card">
+                    <div class="arena-card-top">
+                        <span>ARENA STATUS</span>
+                        <span class="live-label">● LIVE</span>
+                    </div>
+
+                    <div class="arena-emblem">
+                        <div class="emblem-ring">
+                            <span>N</span>
+                        </div>
+                    </div>
+
+                    <div class="arena-card-bottom">
+                        <span>NEXORA ARENA</span>
+                        <span>SEASON 01</span>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- MODOS DE JUEGO -->
+        <section id="arena" class="section-container game-section">
+
+            <div class="section-heading">
+                <div>
+                    <span class="section-tag">CHOOSE YOUR MODE</span>
+                    <h2>Selecciona tu <span class="gradient-text">arena</span></h2>
+                </div>
+                <p>Elige cómo quieres competir.</p>
+            </div>
+
+            <div class="mode-grid">
+
+                <article class="mode-card">
+                    <div class="mode-icon">◈</div>
+                    <span class="mode-number">01 / SOLO</span>
+                    <h3>Individual</h3>
+                    <p>Juega a tu ritmo, responde preguntas y consigue la máxima puntuación.</p>
+                    <button id="solo-button" class="button button-card">
+                        JUGAR SOLO →
+                    </button>
+                </article>
+
+                <article class="mode-card featured">
+                    <div class="featured-label">MULTIPLAYER</div>
+                    <div class="mode-icon">⚡</div>
+                    <span class="mode-number">02 / ONLINE</span>
+                    <h3>Multijugador</h3>
+                    <p>Crea una sala, invita a tus amigos y compite en tiempo real.</p>
+                    <button id="online-button" class="button button-primary button-card">
+                        ENTRAR EN ARENA →
+                    </button>
+                </article>
+
+                <article class="mode-card">
+                    <div class="mode-icon">♛</div>
+                    <span class="mode-number">03 / RANKED</span>
+                    <h3>Clasificación</h3>
+                    <p>Consulta los mejores resultados y escala posiciones en el ranking.</p>
+                    <button id="ranking-button" class="button button-card">
+                        VER RANKING →
+                    </button>
+                </article>
+
+            </div>
+        </section>
+
+        <!-- SALA MULTIJUGADOR -->
+        <section id="multiplayer-panel" class="section-container hidden">
+
+            <div class="section-heading">
+                <div>
+                    <span class="section-tag">ONLINE COMPETITION</span>
+                    <h2>Multijugador</h2>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <h3>Entrar en una sala</h3>
+                <p>Introduce el código de una partida para unirte a tus amigos.</p>
+
+                <div class="input-group">
+                    <input
+                        type="text"
+                        id="room-code"
+                        placeholder="CÓDIGO DE SALA"
+                        maxlength="8"
+                        autocomplete="off"
+                    >
+                    <button id="join-room-button" class="button button-primary">
+                        UNIRSE
+                    </button>
+                </div>
+
+                <div class="panel-divider"><span>O</span></div>
+
+                <button id="create-room-button" class="button button-outline full-width">
+                    + CREAR NUEVA SALA
+                </button>
+
+                <div id="room-message" class="message-area"></div>
+            </div>
+
+        </section>
+
+        <!-- PARTIDA -->
+        <section id="game-panel" class="section-container hidden">
+
+            <div class="game-header">
+                <span class="section-tag">NEXORA MATCH</span>
+                <span id="game-progress">PREGUNTA 1</span>
+            </div>
+
+            <div class="game-card">
+                <div class="game-info">
+                    <span id="game-category">CATEGORÍA</span>
+                    <span id="game-timer">--</span>
+                </div>
+
+                <h2 id="question-text">Preparando partida...</h2>
+
+                <div id="answer-options" class="answer-grid">
+                    <!-- Las respuestas se generarán con JavaScript -->
+                </div>
+
+                <div id="answer-feedback" class="message-area"></div>
+            </div>
+
+            <div class="game-footer">
+                <span>PUNTUACIÓN</span>
+                <strong id="current-score">0</strong>
+            </div>
+
+        </section>
+
+        <!-- RANKING -->
+        <section id="ranking" class="section-container ranking-section">
+
+            <div class="section-heading">
+                <div>
+                    <span class="section-tag">GLOBAL LEADERBOARD</span>
+                    <h2>Top <span class="gradient-text">Players</span></h2>
+                </div>
+            </div>
+
+            <div class="ranking-card">
+                <div class="ranking-header">
+                    <span>POSICIÓN</span>
+                    <span>JUGADOR</span>
+                    <span>PUNTOS</span>
+                </div>
+
+                <div id="ranking-list">
+                    <div class="ranking-empty">
+                        El ranking aparecerá aquí cuando se carguen los resultados.
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+    <footer class="footer">
+        <div class="brand">
+            <span class="brand-symbol">N</span>
+            <span class="brand-name">NEXORA</span>
+        </div>
+
+        <p>THE ARENA OF KNOWLEDGE.</p>
+        <span>© 2026 NEXORA. ALL RIGHTS RESERVED.</span>
+    </footer>
+
+</body>
+</html>
+
