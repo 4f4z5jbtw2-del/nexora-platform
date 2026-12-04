@@ -1,1805 +1,909 @@
 
-/* =========================================================
+/* =====================================================
    NEXORA 5.0 — MAIN APPLICATION
    GitHub Pages + Supabase
-   ========================================================= */
+   ===================================================== */
 
 (() => {
     "use strict";
 
-    /* -----------------------------------------------------
-       1. CONFIGURATION
-    ----------------------------------------------------- */
-
     const CONFIG = window.NEXORA_CONFIG;
 
-    if (!CONFIG) {
-        console.error("NEXORA: config.js no está cargado.");
+    if (!CONFIG || !CONFIG.SUPABASE_URL || !CONFIG.SUPABASE_ANON_KEY) {
+        document.body.innerHTML = "<h2>NEXORA: Configuration error</h2><p>Check config.js</p>";
         return;
     }
 
-    const SUPABASE_URL = CONFIG.SUPABASE_URL;
-    const SUPABASE_KEY = CONFIG.SUPABASE_ANON_KEY;
+    const root = document.getElementById("app") || document.body;
 
-    if (!SUPABASE_URL || !SUPABASE_KEY ||
-        SUPABASE_URL.startsWith("Phttps")) {
-        alert("Error de configuración de Supabase. Revisa config.js.");
-        return;
+    let db = null;
+    let currentUser = null;
+    let currentProfile = null;
+    let currentTab = "home";
+
+    const missions = [
+        { id: "first_login", name: "First Steps", description: "Welcome to NEXORA", xp: 50 },
+        { id: "arena_regular", name: "Arena Regular", description: "Start your journey", xp: 100 },
+        { id: "community", name: "Team Player", description: "Join a multiplayer room", xp: 75 }
+    ];
+
+    /* =========================
+       DESIGN
+    ========================= */
+
+    const css = document.createElement("style");
+
+    css.textContent = `
+    * { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        background: #070b15;
+        color: #f3f6ff;
+        font-family: Inter, Arial, sans-serif;
     }
 
-    if (!window.supabase) {
-        alert("No se ha podido cargar Supabase.");
-        return;
+    #nexora {
+        min-height: 100vh;
+        padding: 22px;
+        background:
+        radial-gradient(circle at 15% 0%, #15365b 0, transparent 35%),
+        radial-gradient(circle at 90% 15%, #351b58 0, transparent 35%),
+        #070b15;
     }
 
-    const db = window.supabase.createClient(
-        SUPABASE_URL,
-        SUPABASE_KEY,
-        {
-            auth: {
-                persistSession: false,
-                autoRefreshToken: false
-            }
-        }
-    );
+    .container { max-width: 1200px; margin: auto; }
 
-    const TIME_LIMIT = Number(CONFIG.TIME_LIMIT) || 15;
-    const MULTIPLAYER_QUESTIONS =
-        Number(CONFIG.MULTIPLAYER_QUESTIONS) || 10;
+    .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 30px;
+        gap: 15px;
+    }
 
-    /* -----------------------------------------------------
-       2. APPLICATION STATE
-    ----------------------------------------------------- */
+    .logo {
+        font-size: 30px;
+        font-weight: 1000;
+        letter-spacing: 4px;
+    }
 
-    const state = {
-        player: null,
-        questions: [],
-        currentQuestion: 0,
-        score: 0,
-        mode: null,
-        game: null,
-        gamePlayers: [],
-        answered: false,
-        timerInterval: null,
-        syncInterval: null,
-        gameSubscription: null,
-        gamePlayerSubscription: null,
-        questionStartedAt: null,
-        questionStartLocal: null,
-        busy: false,
-        tickBusy: false,
-        questionToken: 0,
-        lobbyVisible: false
-    };
+    .logo span { color: #35d9ff; }
+
+    .user-label { color: #9aa9c2; font-size: 13px; }
+
+    .hero {
+        padding: 38px;
+        border: 1px solid #29456a;
+        border-radius: 22px;
+        background: linear-gradient(120deg, #142945, #21183c);
+        margin-bottom: 22px;
+        box-shadow: 0 15px 55px #0005;
+    }
+
+    .hero-tag {
+        color: #35d9ff;
+        font-size: 11px;
+        letter-spacing: 4px;
+        font-weight: 900;
+    }
+
+    .hero h1 {
+        font-size: clamp(35px, 6vw, 65px);
+        line-height: 1.05;
+        margin: 16px 0;
+    }
+
+    .cyan { color: #35d9ff; }
+
+    .hero p {
+        color: #aab9d1;
+        max-width: 650px;
+        line-height: 1.7;
+    }
+
+    .stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin-top: 25px;
+    }
+
+    .stat {
+        background: #091525;
+        padding: 17px;
+        border-radius: 13px;
+        border: 1px solid #263d5a;
+    }
+
+    .stat strong {
+        display: block;
+        color: #35d9ff;
+        font-size: 27px;
+    }
+
+    .stat small {
+        color: #8799b5;
+        letter-spacing: 2px;
+    }
+
+    .navigation {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 9px;
+        margin: 25px 0;
+    }
+
+    .nav-btn {
+        background: #121e31;
+        color: #bdc9dc;
+        border: 1px solid #293d5b;
+        padding: 12px 17px;
+        border-radius: 10px;
+        cursor: pointer;
+    }
+
+    .nav-btn.active {
+        background: #123047;
+        border-color: #35d9ff;
+        color: #35d9ff;
+    }
+
+    .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 17px;
+    }
+
+    .card {
+        background: linear-gradient(145deg, #141f32, #0d1523);
+        border: 1px solid #293951;
+        padding: 23px;
+        border-radius: 17px;
+        min-width: 0;
+    }
+
+    .card.full { grid-column: 1 / -1; }
+
+    .card h2 { margin-top: 0; font-size: 19px; }
+
+    .muted {
+        color: #96a7c0;
+        line-height: 1.6;
+        font-size: 13px;
+    }
+
+    .field {
+        width: 100%;
+        padding: 14px;
+        margin: 7px 0 13px;
+        border-radius: 9px;
+        border: 1px solid #354761;
+        background: #08111f;
+        color: white;
+        outline: none;
+    }
+
+    .field:focus { border-color: #35d9ff; }
+
+    .btn {
+        padding: 13px 18px;
+        border: none;
+        border-radius: 9px;
+        background: linear-gradient(100deg, #35d9ff, #8981ff);
+        color: #07101c;
+        font-weight: 900;
+        cursor: pointer;
+        margin: 4px;
+    }
+
+    .btn.secondary {
+        background: #202f46;
+        border: 1px solid #3b506e;
+        color: white;
+    }
+
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    .item {
+        background: #0a1422;
+        border: 1px solid #293c55;
+        padding: 14px;
+        border-radius: 10px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin: 9px 0;
+    }
+
+    .pill {
+        color: #35d9ff;
+        border: 1px solid #28708c;
+        border-radius: 30px;
+        padding: 5px 10px;
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .message {
+        padding: 13px;
+        border-radius: 10px;
+        background: #102b40;
+        border: 1px solid #286080;
+        color: #bceaff;
+        margin: 12px 0;
+        font-size: 13px;
+    }
+
+    .message.error {
+        background: #351a27;
+        border-color: #81354b;
+        color: #ffc2d0;
+    }
+
+    .hidden { display: none !important; }
+
+    .footer {
+        text-align: center;
+        color: #64748b;
+        font-size: 11px;
+        padding: 30px;
+    }
+
+    @media(max-width: 700px) {
+        #nexora { padding: 13px; }
+        .grid { grid-template-columns: 1fr; }
+        .card.full { grid-column: auto; }
+        .hero { padding: 23px; }
+        .stats { gap: 7px; }
+        .stat { padding: 11px; }
+        .stat strong { font-size: 21px; }
+        .navigation { gap: 6px; }
+        .nav-btn { padding: 10px; font-size: 12px; }
+    }
+    `;
+
+    document.head.appendChild(css);
+
+    /* =========================
+       HTML INTERFACE
+    ========================= */
+
+    root.innerHTML = `
+    <div id="nexora">
+    <div class="container">
+
+        <header class="header">
+            <div class="logo">NEX<span>ORA</span></div>
+            <div class="user-label" id="user-label">Not connected</div>
+        </header>
+
+        <section class="hero">
+            <div class="hero-tag">THE NEXT GENERATION QUIZ ARENA</div>
+            <h1>PLAY SMART.<br><span class="cyan">RISE HIGHER.</span></h1>
+            <p>
+                Challenge yourself, compete with friends,
+                earn XP and climb the global leaderboard.
+                Welcome to NEXORA.
+            </p>
+
+            <div class="stats">
+                <div class="stat">
+                    <strong id="xp">0</strong>
+                    <small>EXPERIENCE</small>
+                </div>
+                <div class="stat">
+                    <strong id="games">0</strong>
+                    <small>GAMES</small>
+                </div>
+                <div class="stat">
+                    <strong id="wins">0</strong>
+                    <small>WINS</small>
+                </div>
+            </div>
+        </section>
+
+        <nav class="navigation">
+            <button class="nav-btn active" data-tab="home">Home</button>
+            <button class="nav-btn" data-tab="rooms">Multiplayer</button>
+            <button class="nav-btn" data-tab="ranking">Ranking</button>
+            <button class="nav-btn" data-tab="missions">Missions</button>
+            <button class="nav-btn" data-tab="account">Account</button>
+        </nav>
+
+        <div id="message"></div>
+
+        <section id="tab-home" class="grid">
+            <article class="card">
+                <h2>Welcome to NEXORA</h2>
+                <p class="muted">
+                    Your competitive quiz platform.
+                    Build your profile, earn experience
+                    and compete with other players.
+                </p>
+                <button class="btn" data-goto="account">Get started</button>
+            </article>
+
+            <article class="card">
+                <h2>Multiplayer Arena</h2>
+                <p class="muted">
+                    Create a private room and invite
+                    your friends with a unique code.
+                </p>
+                <button class="btn" data-goto="rooms">Enter Arena</button>
+            </article>
+        </section>
+
+        <section id="tab-rooms" class="grid hidden">
+            <article class="card">
+                <h2>Create a room</h2>
+                <p class="muted">Become the host of your room.</p>
+                <button class="btn" id="create-room">Create room</button>
+                <div id="room-created"></div>
+            </article>
+
+            <article class="card">
+                <h2>Join a room</h2>
+                <input class="field" id="room-code"
+                    placeholder="Enter room code" maxlength="12">
+                <button class="btn" id="join-room">Join room</button>
+            </article>
+
+            <article class="card full">
+                <h2>My rooms</h2>
+                <div id="room-list" class="muted">Loading...</div>
+            </article>
+        </section>
+
+        <section id="tab-ranking" class="grid hidden">
+            <article class="card full">
+                <h2>Global leaderboard</h2>
+                <p class="muted">Top players ranked by experience.</p>
+                <div id="ranking">Loading...</div>
+            </article>
+        </section>
+
+        <section id="tab-missions" class="grid hidden">
+            <article class="card full">
+                <h2>Daily missions</h2>
+                <p class="muted">
+                    Complete objectives and collect experience.
+                </p>
+                <div id="mission-list"></div>
+            </article>
+        </section>
+
+        <section id="tab-account" class="grid hidden">
+
+            <article class="card">
+                <h2>Login</h2>
+                <input class="field" id="login-email"
+                    type="email" placeholder="Email">
+                <input class="field" id="login-password"
+                    type="password" placeholder="Password">
+                <button class="btn" id="login">Login</button>
+                <button class="btn secondary" id="logout">Logout</button>
+            </article>
+
+            <article class="card">
+                <h2>Create account</h2>
+                <input class="field" id="signup-username"
+                    maxlength="16" placeholder="Username">
+                <input class="field" id="signup-email"
+                    type="email" placeholder="Email">
+                <input class="field" id="signup-password"
+                    type="password" placeholder="Password (6+ characters)">
+                <button class="btn" id="signup">Register</button>
+            </article>
+
+        </section>
+
+        <footer class="footer">
+            NEXORA 5.0 · POWERED BY SUPABASE
+        </footer>
+
+    </div>
+    </div>
+    `;
+
+    /* =========================
+       UTILITIES
+    ========================= */
 
     const $ = id => document.getElementById(id);
 
-    const sleep = ms =>
-        new Promise(resolve => setTimeout(resolve, ms));
-
-    /* -----------------------------------------------------
-       3. DOM UTILITIES
-    ----------------------------------------------------- */
-
-    function show(element) {
-        if (typeof element === "string") {
-            element = $(element);
-        }
-
-        if (element) element.classList.remove("hidden");
-    }
-
-    function hide(element) {
-        if (typeof element === "string") {
-            element = $(element);
-        }
-
-        if (element) element.classList.add("hidden");
-    }
-
-    function setText(id, value) {
-        const element = $(id);
-        if (element) element.textContent = value;
-    }
-
-    function message(id, text, type = "info") {
-        const element = $(id);
-        if (!element) return;
-
-        element.textContent = text;
-        element.className = "message-area " + type;
-    }
-
-    function clearMessage(id) {
-        const element = $(id);
-        if (!element) return;
-
-        element.textContent = "";
-        element.className = "message-area";
-    }
-
-    function escapeHTML(value) {
+    function safe(value) {
         return String(value ?? "").replace(/[&<>"']/g, char => ({
             "&": "&amp;",
             "<": "&lt;",
             ">": "&gt;",
             '"': "&quot;",
-            "'": "&#039;"
+            "'": "&#39;"
         })[char]);
     }
 
-    function randomCode() {
-        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        let result = "";
+    function notify(text, error = false) {
+        $("message").innerHTML =
+            text ? `<div class="message ${error ? "error" : ""}">${safe(text)}</div>` : "";
+    }
 
-        for (let i = 0; i < 6; i++) {
-            result += chars[Math.floor(Math.random() * chars.length)];
+    function requireLogin() {
+        if (!currentUser) {
+            notify("Please log in first.", true);
+            return false;
         }
-
-        return result;
+        return true;
     }
 
-    function stopTimers() {
-        clearInterval(state.timerInterval);
-        clearInterval(state.syncInterval);
+    /* =========================
+       NAVIGATION
+    ========================= */
 
-        state.timerInterval = null;
-        state.syncInterval = null;
-    }
+    function openTab(name) {
+        currentTab = name;
 
-    function disconnectGame() {
-        if (state.gameSubscription) {
-            db.removeChannel(state.gameSubscription);
-            state.gameSubscription = null;
-        }
+        document.querySelectorAll("[id^='tab-']")
+            .forEach(section => section.classList.add("hidden"));
 
-        if (state.gamePlayerSubscription) {
-            db.removeChannel(state.gamePlayerSubscription);
-            state.gamePlayerSubscription = null;
-        }
-    }
+        $("tab-" + name)?.classList.remove("hidden");
 
-    function resetGameState() {
-        stopTimers();
-        disconnectGame();
-
-        state.game = null;
-        state.gamePlayers = [];
-        state.questions = [];
-        state.currentQuestion = 0;
-        state.score = 0;
-        state.answered = false;
-        state.questionStartedAt = null;
-        state.questionStartLocal = null;
-        state.questionToken++;
-        state.mode = null;
-    }
-
-    function showSection(id) {
-        const section = $(id);
-
-        if (section) {
-            section.scrollIntoView({
-                behavior: "smooth",
-                block: "start"
-            });
-        }
-    }
-
-    /* -----------------------------------------------------
-       4. CONNECTION
-    ----------------------------------------------------- */
-
-    async function checkConnection() {
-        const dot = $("connection-dot");
-        const label = $("connection-status");
-
-        try {
-            const { error } = await db
-                .from("players")
-                .select("id")
-                .limit(1);
-
-            if (error) throw error;
-
-            if (dot) dot.classList.add("connected");
-            if (dot) dot.classList.remove("disconnected");
-
-            if (label) label.textContent = "ONLINE";
-
-        } catch (error) {
-            console.error("Connection:", error);
-
-            if (dot) dot.classList.add("disconnected");
-            if (dot) dot.classList.remove("connected");
-
-            if (label) label.textContent = "OFFLINE";
-        }
-    }
-
-    /* -----------------------------------------------------
-       5. ACCOUNT SYSTEM
-    ----------------------------------------------------- */
-
-    function createLoginModal() {
-        if ($("nexora-auth-modal")) return;
-
-        const modal = document.createElement("div");
-
-        modal.id = "nexora-auth-modal";
-        modal.className = "nexora-modal hidden";
-
-        modal.innerHTML = `
-            <div class="nexora-modal-content">
-                <button id="auth-close" class="modal-close">×</button>
-
-                <div class="auth-logo">NEXORA</div>
-
-                <span class="section-tag">PLAYER ACCOUNT</span>
-                <h2 id="auth-title">Bienvenido a la arena</h2>
-
-                <p id="auth-description">
-                    Introduce tu pseudónimo y contraseña.
-                </p>
-
-                <form id="auth-form">
-                    <input
-                        id="auth-pseudo"
-                        type="text"
-                        placeholder="Pseudónimo"
-                        minlength="3"
-                        maxlength="20"
-                        autocomplete="username"
-                        required
-                    >
-
-                    <input
-                        id="auth-password"
-                        type="password"
-                        placeholder="Contraseña"
-                        minlength="8"
-                        autocomplete="current-password"
-                        required
-                    >
-
-                    <button
-                        id="auth-submit"
-                        type="submit"
-                        class="button button-primary full-width"
-                    >
-                        CONTINUAR
-                    </button>
-                </form>
-
-                <div id="auth-message" class="message-area"></div>
-
-                <p class="auth-switch">
-                    Introduce un pseudónimo nuevo para crear una cuenta.
-                    Si ya existe, utiliza su contraseña.
-                </p>
-            </div>
-        `;
-
-        document.body.appendChild(modal);
-
-        const style = document.createElement("style");
-
-        style.textContent = `
-            .nexora-modal {
-                position: fixed;
-                inset: 0;
-                z-index: 9999;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 20px;
-                background: rgba(0,0,0,.82);
-                backdrop-filter: blur(12px);
-            }
-
-            .nexora-modal.hidden {
-                display: none;
-            }
-
-            .nexora-modal-content {
-                position: relative;
-                width: 100%;
-                max-width: 430px;
-                padding: 35px;
-                border: 1px solid rgba(120,100,255,.35);
-                border-radius: 18px;
-                background: #101525;
-                box-shadow: 0 20px 80px rgba(0,0,0,.5);
-            }
-
-            .nexora-modal-content input {
-                display: block;
-                width: 100%;
-                padding: 15px;
-                margin: 15px 0;
-                border: 1px solid #303b54;
-                border-radius: 9px;
-                background: #080e1b;
-                color: white;
-                font-size: 15px;
-            }
-
-            .modal-close {
-                position: absolute;
-                top: 12px;
-                right: 15px;
-                border: 0;
-                background: none;
-                color: white;
-                font-size: 27px;
-                cursor: pointer;
-            }
-
-            .auth-logo {
-                font-size: 25px;
-                font-weight: 900;
-                letter-spacing: 5px;
-                margin-bottom: 20px;
-            }
-
-            .auth-switch {
-                margin-top: 20px;
-                font-size: 12px;
-                opacity: .65;
-                line-height: 1.6;
-            }
-
-            .player-session {
-                display: flex;
-                align-items: center;
-                gap: 12px;
-            }
-
-            .player-session button {
-                cursor: pointer;
-            }
-
-            .room-lobby {
-                margin-top: 20px;
-                padding: 18px;
-                border-radius: 12px;
-                background: rgba(100,100,255,.08);
-            }
-
-            .room-player {
-                padding: 10px;
-                border-bottom: 1px solid rgba(255,255,255,.08);
-            }
-
-            .room-actions {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 10px;
-                margin-top: 15px;
-            }
-
-            .answer-option:disabled {
-                opacity: .6;
-                cursor: not-allowed;
-            }
-
-            .ranking-row {
-                display: grid;
-                grid-template-columns: .6fr 2fr 1fr;
-                gap: 12px;
-                padding: 15px;
-                border-bottom: 1px solid rgba(255,255,255,.08);
-            }
-
-            .ranking-position {
-                font-weight: 900;
-            }
-
-            .ranking-points {
-                text-align: right;
-                font-weight: 800;
-            }
-
-            @media(max-width:600px) {
-                .nexora-modal-content {
-                    padding: 25px;
-                }
-            }
-        `;
-
-        document.head.appendChild(style);
-
-        $("auth-close").addEventListener("click", closeLoginModal);
-
-        modal.addEventListener("click", event => {
-            if (event.target === modal) closeLoginModal();
-        });
-
-        $("auth-form").addEventListener("submit", login);
-    }
-
-    function openLoginModal() {
-        createLoginModal();
-        show("nexora-auth-modal");
-
-        $("auth-pseudo").focus();
-    }
-
-    function closeLoginModal() {
-        hide("nexora-auth-modal");
-    }
-
-    async function login(event) {
-        event.preventDefault();
-
-        if (state.busy) return;
-
-        const pseudo = $("auth-pseudo").value.trim();
-        const password = $("auth-password").value;
-
-        if (pseudo.length < 3 || pseudo.length > 20) {
-            message(
-                "auth-message",
-                "El pseudónimo debe tener entre 3 y 20 caracteres.",
-                "error"
-            );
-            return;
-        }
-
-        if (password.length < 8) {
-            message(
-                "auth-message",
-                "La contraseña debe tener al menos 8 caracteres.",
-                "error"
-            );
-            return;
-        }
-
-        state.busy = true;
-
-        const button = $("auth-submit");
-        button.disabled = true;
-        button.textContent = "CONECTANDO...";
-
-        try {
-            const { data, error } = await db.rpc("nexora_login", {
-                p_pseudo: pseudo,
-                p_password: password
+        document.querySelectorAll(".nav-btn")
+            .forEach(button => {
+                button.classList.toggle(
+                    "active",
+                    button.dataset.tab === name
+                );
             });
 
-            if (error) throw error;
-
-            if (!data || !data.id) {
-                throw new Error("Respuesta de cuenta no válida.");
-            }
-
-            state.player = {
-                id: data.id,
-                pseudo: data.pseudo,
-                total_score: Number(data.total_score || 0)
-            };
-
-            localStorage.setItem(
-                "nexora_player",
-                JSON.stringify(state.player)
-            );
-
-            closeLoginModal();
-            updatePlayerInterface();
-
-            await refreshRanking();
-
-            alert("¡Bienvenido a NEXORA, " + state.player.pseudo + "!");
-
-        } catch (error) {
-            console.error("Login:", error);
-
-            message(
-                "auth-message",
-                error.message || "No se pudo iniciar sesión.",
-                "error"
-            );
-
-        } finally {
-            state.busy = false;
-            button.disabled = false;
-            button.textContent = "CONTINUAR";
-        }
+        if (name === "ranking") loadRanking();
+        if (name === "rooms") loadRooms();
+        if (name === "missions") loadMissions();
     }
 
-    function restoreSession() {
-        try {
-            const saved = localStorage.getItem("nexora_player");
+    document.querySelectorAll(".nav-btn").forEach(button => {
+        button.addEventListener("click", () => openTab(button.dataset.tab));
+    });
 
-            if (!saved) return;
+    document.querySelectorAll("[data-goto]").forEach(button => {
+        button.addEventListener("click", () => openTab(button.dataset.goto));
+    });
 
-            const player = JSON.parse(saved);
+    /* =========================
+       PROFILE
+    ========================= */
 
-            if (player.id && player.pseudo) {
-                state.player = player;
-                updatePlayerInterface();
-            }
+    function updateProfileDisplay(profile) {
+        currentProfile = profile;
 
-        } catch (error) {
-            console.warn("Sesión local inválida:", error);
-            localStorage.removeItem("nexora_player");
-        }
+        $("user-label").textContent = currentUser
+            ? "Player: " + (profile?.username || currentUser.email)
+            : "Not connected";
+
+        $("xp").textContent = profile?.xp ?? 0;
+        $("games").textContent = profile?.games ?? 0;
+        $("wins").textContent = profile?.wins ?? 0;
     }
 
-    function updatePlayerInterface() {
-        const button = $("login-button");
-
-        if (!button) return;
-
-        if (state.player) {
-            button.textContent = state.player.pseudo;
-            button.title = "Cerrar sesión";
-            button.classList.add("logged-in");
-        } else {
-            button.textContent = "Iniciar sesión";
-            button.title = "Iniciar sesión";
-            button.classList.remove("logged-in");
-        }
-    }
-
-    function logout() {
-        if (state.game) {
-            alert("Termina o abandona la partida antes de cerrar sesión.");
+    async function loadProfile() {
+        if (!currentUser) {
+            updateProfileDisplay(null);
             return;
         }
 
-        if (!confirm("¿Quieres cerrar tu sesión de NEXORA?")) return;
-
-        state.player = null;
-
-        localStorage.removeItem("nexora_player");
-
-        updatePlayerInterface();
-    }
-
-    /* -----------------------------------------------------
-       6. DATABASE INFORMATION
-    ----------------------------------------------------- */
-
-    async function refreshStatistics() {
-        try {
-            const [players, questions] = await Promise.all([
-                db.from("players")
-                    .select("id", { count: "exact", head: true }),
-
-                db.from("questions")
-                    .select("id", { count: "exact", head: true })
-            ]);
-
-            if (!players.error) {
-                setText(
-                    "player-count",
-                    Number(players.count || 0).toLocaleString("es-ES")
-                );
-            }
-
-            if (!questions.error) {
-                setText(
-                    "question-count",
-                    Number(questions.count || 0).toLocaleString("es-ES")
-                );
-            }
-
-        } catch (error) {
-            console.error("Statistics:", error);
-        }
-    }
-
-    async function refreshRanking() {
-        try {
-            const { data, error } = await db
-                .from("players")
-                .select("id,pseudo,total_score")
-                .order("total_score", { ascending: false })
-                .order("pseudo", { ascending: true })
-                .limit(50);
-
-            if (error) throw error;
-
-            const container = $("ranking-list");
-            if (!container) return;
-
-            if (!data || data.length === 0) {
-                container.innerHTML = `
-                    <div class="ranking-empty">
-                        Todavía no hay jugadores clasificados.
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = data.map((player, index) => `
-                <div class="ranking-row">
-                    <span class="ranking-position">
-                        ${index + 1}
-                    </span>
-
-                    <span class="ranking-name">
-                        ${escapeHTML(player.pseudo)}
-                        ${state.player && state.player.id === player.id
-                            ? " (TÚ)" : ""}
-                    </span>
-
-                    <span class="ranking-points">
-                        ${Number(player.total_score || 0).toLocaleString("es-ES")}
-                    </span>
-                </div>
-            `).join("");
-
-        } catch (error) {
-            console.error("Ranking:", error);
-
-            const container = $("ranking-list");
-
-            if (container) {
-                container.textContent = "No se pudo cargar el ranking.";
-            }
-        }
-    }
-
-    /* -----------------------------------------------------
-       7. QUESTIONS
-    ----------------------------------------------------- */
-
-    function normalizeOptions(options) {
-        if (Array.isArray(options)) return options;
-
-        if (typeof options === "string") {
-            try {
-                const parsed = JSON.parse(options);
-                return Array.isArray(parsed) ? parsed : [];
-            } catch {
-                return [];
-            }
-        }
-
-        return [];
-    }
-
-    async function loadQuestions() {
         const { data, error } = await db
-            .from("questions")
-            .select("id,category,question,options,explanation");
+            .from("nexora_profiles")
+            .select("*")
+            .eq("id", currentUser.id)
+            .maybeSingle();
 
         if (error) throw error;
 
-        if (!data || data.length === 0) {
-            throw new Error("No hay preguntas disponibles en Supabase.");
-        }
-
-        return data.map(question => ({
-            ...question,
-            options: normalizeOptions(question.options)
-        })).filter(question =>
-            question.id !== null &&
-            question.question &&
-            question.options.length >= 2
-        );
-    }
-
-    function shuffle(array) {
-        const result = [...array];
-
-        for (let i = result.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-
-            [result[i], result[j]] = [result[j], result[i]];
-        }
-
-        return result;
-    }
-
-    /* -----------------------------------------------------
-       8. SOLO MODE
-    ----------------------------------------------------- */
-
-    async function startSolo() {
-        if (!requirePlayer()) return;
-
-        resetGameState();
-
-        state.mode = "solo";
-        state.score = 0;
-
-        try {
-            message("answer-feedback", "Preparando preguntas...");
-
-            show("game-panel");
-            showSection("game-panel");
-
-            state.questions = shuffle(await loadQuestions()).slice(0, 10);
-
-            if (state.questions.length === 0) {
-                throw new Error("No hay suficientes preguntas válidas.");
-            }
-
-            state.currentQuestion = 0;
-
-            setText("current-score", "0");
-
-            renderSoloQuestion();
-
-        } catch (error) {
-            console.error(error);
-
-            alert(error.message || "No se pudo iniciar el modo individual.");
-
-            hide("game-panel");
-            resetGameState();
-        }
-    }
-
-    function renderSoloQuestion() {
-        if (state.currentQuestion >= state.questions.length) {
-            finishSolo();
+        if (data) {
+            updateProfileDisplay(data);
             return;
         }
 
-        const question = state.questions[state.currentQuestion];
+        let username = currentUser.user_metadata?.username ||
+            (currentUser.email || "player").split("@")[0];
 
-        state.answered = false;
-        state.questionToken++;
+        username = username.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 16);
 
-        const token = state.questionToken;
+        if (username.length < 3) {
+            username = "player_" + currentUser.id.slice(0, 6);
+        }
 
-        setText(
-            "game-progress",
-            `PREGUNTA ${state.currentQuestion + 1} / ${state.questions.length}`
-        );
+        const { data: created, error: createError } = await db
+            .from("nexora_profiles")
+            .insert({
+                id: currentUser.id,
+                username: username
+            })
+            .select()
+            .single();
 
-        setText("game-category", question.category || "GENERAL");
-        setText("question-text", question.question);
-        setText("game-timer", TIME_LIMIT);
-        setText("current-score", state.score);
+        if (createError) throw createError;
 
-        clearMessage("answer-feedback");
-
-        const container = $("answer-options");
-
-        container.innerHTML = "";
-
-        question.options.forEach((option, index) => {
-            const button = document.createElement("button");
-
-            button.className = "answer-option";
-            button.textContent = option;
-
-            button.addEventListener("click", () => {
-                if (token !== state.questionToken) return;
-                submitSoloAnswer(index);
-            });
-
-            container.appendChild(button);
-        });
-
-        state.questionStartLocal = Date.now();
-
-        startSoloTimer(token);
+        updateProfileDisplay(created);
     }
 
-    function startSoloTimer(token) {
-        clearInterval(state.timerInterval);
+    /* =========================
+       AUTHENTICATION
+    ========================= */
 
-        let remaining = TIME_LIMIT;
-
-        state.timerInterval = setInterval(() => {
-            if (token !== state.questionToken || state.answered) {
-                clearInterval(state.timerInterval);
-                return;
-            }
-
-            remaining--;
-
-            setText("game-timer", Math.max(remaining, 0));
-
-            if (remaining <= 0) {
-                submitSoloAnswer(-1);
-            }
-
-        }, 1000);
-    }
-
-    async function submitSoloAnswer(answerIndex) {
-        if (state.answered || state.busy) return;
-
-        state.answered = true;
-        clearInterval(state.timerInterval);
-
-        const question = state.questions[state.currentQuestion];
-
-        const elapsed = Math.min(
-            TIME_LIMIT,
-            Math.max(0, (Date.now() - state.questionStartLocal) / 1000)
-        );
-
-        const eventId = crypto.randomUUID();
-
-        const buttons = $("answer-options").querySelectorAll("button");
-
-        buttons.forEach(button => button.disabled = true);
-
-        buttons.forEach((button, index) => {
-            if (index === answerIndex) {
-                button.classList.add("selected");
-            }
-        });
-
-        state.busy = true;
-
+    async function signup() {
         try {
-            const { data, error } = await db.rpc("nexora_submit_solo", {
-                p_event_id: eventId,
-                p_player_id: state.player.id,
-                p_question_id: String(question.id),
-                p_answer_index: answerIndex,
-                p_elapsed_seconds: elapsed
+            const username = $("signup-username").value.trim();
+            const email = $("signup-email").value.trim();
+            const password = $("signup-password").value;
+
+            if (username.length < 3 || username.length > 16) {
+                throw new Error("Username must contain 3 to 16 characters.");
+            }
+
+            if (!email || password.length < 6) {
+                throw new Error("Check your email and password.");
+            }
+
+            const { data, error } = await db.auth.signUp({
+                email,
+                password,
+                options: {
+                    data: { username }
+                }
             });
 
             if (error) throw error;
 
-            if (data.already_recorded) {
-                throw new Error("Esta respuesta ya había sido registrada.");
-            }
-
-            const points = Number(data.points || 0);
-
-            state.score += points;
-
-            setText("current-score", state.score);
-
-            const feedback = data.correct
-                ? `¡CORRECTO! +${points} PUNTOS`
-                : answerIndex === -1
-                    ? "TIEMPO AGOTADO"
-                    : "RESPUESTA INCORRECTA";
-
-            message(
-                "answer-feedback",
-                feedback,
-                data.correct ? "success" : "error"
-            );
-
-            state.player.total_score = Number(data.total_score || 0);
-
-            localStorage.setItem(
-                "nexora_player",
-                JSON.stringify(state.player)
-            );
-
-            await sleep(1200);
-
-            state.currentQuestion++;
-
-            if (state.currentQuestion < state.questions.length) {
-                renderSoloQuestion();
+            if (data.session) {
+                currentUser = data.user;
+                await loadProfile();
+                notify("Account successfully created!");
+                await loadRanking();
             } else {
-                finishSolo();
+                notify("Account created. Check your email to confirm registration.");
             }
 
         } catch (error) {
-            console.error("Solo answer:", error);
-
-            message(
-                "answer-feedback",
-                error.message || "No se pudo guardar la respuesta.",
-                "error"
-            );
-
-            state.answered = false;
-
-            buttons.forEach(button => button.disabled = false);
-
-        } finally {
-            state.busy = false;
+            notify(error.message, true);
         }
     }
 
-    async function finishSolo() {
-        stopTimers();
+    async function login() {
+        try {
+            const email = $("login-email").value.trim();
+            const password = $("login-password").value;
 
-        const percentage = Math.round(
-            (state.score / (state.questions.length * 1000)) * 100
-        );
+            const { data, error } = await db.auth.signInWithPassword({
+                email,
+                password
+            });
 
-        $("answer-options").innerHTML = `
-            <div class="result-panel">
-                <h2>PARTIDA TERMINADA</h2>
-                <p>Has completado todas las preguntas.</p>
-                <strong>${state.score.toLocaleString("es-ES")} PUNTOS</strong>
-                <p>${percentage}% de la puntuación máxima</p>
-                <button id="solo-again" class="button button-primary">
-                    VOLVER A JUGAR
-                </button>
-            </div>
-        `;
+            if (error) throw error;
 
-        setText("game-progress", "RESULTADO FINAL");
-        setText("game-category", "NEXORA SOLO");
-        setText("game-timer", "FIN");
-        setText("question-text", "¡Enhorabuena!");
+            currentUser = data.user;
 
-        $("solo-again").addEventListener("click", startSolo);
+            await loadProfile();
+            await loadRooms();
 
-        await refreshRanking();
+            notify("Successfully logged in!");
+
+        } catch (error) {
+            notify(error.message, true);
+        }
     }
 
-    /* -----------------------------------------------------
-       9. MULTIPLAYER PANEL
-    ----------------------------------------------------- */
+    async function logout() {
+        const { error } = await db.auth.signOut();
 
-    function requirePlayer() {
-        if (state.player) return true;
-
-        openLoginModal();
-
-        message(
-            "room-message",
-            "Inicia sesión antes de jugar.",
-            "error"
-        );
-
-        return false;
-    }
-
-    function openMultiplayer() {
-        if (!requirePlayer()) return;
-
-        show("multiplayer-panel");
-        showSection("multiplayer-panel");
-    }
-
-    /* -----------------------------------------------------
-       10. CREATE ROOM
-    ----------------------------------------------------- */
-
-    async function createRoom() {
-        if (!requirePlayer() || state.busy) return;
-
-        if (state.game) {
-            alert("Ya estás participando en una partida.");
+        if (error) {
+            notify(error.message, true);
             return;
         }
 
-        state.busy = true;
+        currentUser = null;
+        updateProfileDisplay(null);
 
+        $("room-list").textContent = "Log in to see your rooms.";
+
+        notify("You have been logged out.");
+    }
+
+    $("signup").addEventListener("click", signup);
+    $("login").addEventListener("click", login);
+    $("logout").addEventListener("click", logout);
+
+    /* =========================
+       GLOBAL RANKING
+    ========================= */
+
+    async function loadRanking() {
+        const target = $("ranking");
+
+        const { data, error } = await db
+            .from("nexora_profiles")
+            .select("username,xp,games,wins")
+            .order("xp", { ascending: false })
+            .limit(20);
+
+        if (error) {
+            target.textContent = error.message;
+            return;
+        }
+
+        if (!data.length) {
+            target.textContent = "No players yet.";
+            return;
+        }
+
+        target.innerHTML = data.map((player, index) => `
+            <div class="item">
+                <div>
+                    <strong>#${index + 1} ${safe(player.username)}</strong>
+                    <div class="muted">
+                        ${player.games} games · ${player.wins} wins
+                    </div>
+                </div>
+                <span class="pill">${player.xp} XP</span>
+            </div>
+        `).join("");
+    }
+
+    /* =========================
+       MULTIPLAYER ROOMS
+    ========================= */
+
+    function generateRoomCode() {
+        const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        const bytes = crypto.getRandomValues(new Uint8Array(6));
+
+        return Array.from(bytes, byte =>
+            alphabet[byte % alphabet.length]
+        ).join("");
+    }
+
+    async function createRoom() {
         try {
-            message("room-message", "Creando sala...");
+            if (!requireLogin()) return;
 
-            let code = null;
-            let game = null;
+            const code = generateRoomCode();
 
-            for (let attempt = 0; attempt < 5; attempt++) {
-                code = randomCode();
+            const { data: room, error } = await db
+                .from("nexora_rooms")
+                .insert({
+                    code,
+                    host_id: currentUser.id,
+                    status: "waiting"
+                })
+                .select()
+                .single();
 
-                const result = await db
-                    .from("games")
-                    .insert({
-                        code,
-                        host_id: state.player.id,
-                        status: "waiting"
-                    })
-                    .select()
-                    .single();
-
-                if (!result.error) {
-                    game = result.data;
-                    break;
-                }
-
-                if (result.error.code !== "23505") {
-                    throw result.error;
-                }
-            }
-
-            if (!game) {
-                throw new Error("No se pudo generar un código de sala.");
-            }
+            if (error) throw error;
 
             const { error: joinError } = await db
-                .from("game_players")
+                .from("nexora_room_players")
                 .insert({
-                    game_id: game.id,
-                    player_id: state.player.id,
-                    score: 0
+                    room_id: room.id,
+                    player_id: currentUser.id
                 });
 
             if (joinError) {
-                await db.from("games").delete().eq("id", game.id);
-                throw joinError;
+                notify("Room created, but joining failed: " + joinError.message, true);
+                return;
             }
 
-            state.game = game;
-            state.mode = "multiplayer";
+            $("room-created").innerHTML = `
+                <div class="message">
+                    ROOM CREATED<br><br>
+                    <strong style="font-size:25px;letter-spacing:4px">
+                        ${safe(code)}
+                    </strong>
+                </div>
+            `;
 
-            await enterRoom(game);
+            await loadRooms();
+
+            notify("Your room has been created!");
 
         } catch (error) {
-            console.error("Create room:", error);
-
-            message(
-                "room-message",
-                error.message || "No se pudo crear la sala.",
-                "error"
-            );
-
-        } finally {
-            state.busy = false;
+            notify(error.message, true);
         }
     }
 
-    /* -----------------------------------------------------
-       11. JOIN ROOM
-    ----------------------------------------------------- */
-
     async function joinRoom() {
-        if (!requirePlayer() || state.busy) return;
-
-        if (state.game) {
-            alert("Ya estás participando en una partida.");
-            return;
-        }
-
-        const code = $("room-code").value.trim().toUpperCase();
-
-        if (!/^[A-Z0-9]{6}$/.test(code)) {
-            message(
-                "room-message",
-                "Introduce un código válido de seis caracteres.",
-                "error"
-            );
-            return;
-        }
-
-        state.busy = true;
-
         try {
-            message("room-message", "Buscando sala...");
+            if (!requireLogin()) return;
 
-            const { data: game, error } = await db
-                .from("games")
-                .select("*")
+            const code = $("room-code").value.trim().toUpperCase();
+
+            if (!code) throw new Error("Enter a room code.");
+
+            const { data: room, error } = await db
+                .from("nexora_rooms")
+                .select("id,code,status")
                 .eq("code", code)
                 .maybeSingle();
 
             if (error) throw error;
 
-            if (!game) {
-                throw new Error("No existe ninguna sala con ese código.");
+            if (!room) throw new Error("Room not found.");
+
+            if (room.status !== "waiting") {
+                throw new Error("This room is no longer waiting.");
             }
 
-            if (game.status !== "waiting") {
-                throw new Error("Esta partida ya ha comenzado o ha terminado.");
+            const { error: joinError } = await db
+                .from("nexora_room_players")
+                .insert({
+                    room_id: room.id,
+                    player_id: currentUser.id
+                });
+
+            if (joinError && joinError.code !== "23505") {
+                throw joinError;
             }
 
-            const { data: existing, error: existingError } = await db
-                .from("game_players")
-                .select("id")
-                .eq("game_id", game.id)
-                .eq("player_id", state.player.id)
-                .maybeSingle();
+            await loadRooms();
 
-            if (existingError) throw existingError;
-
-            if (!existing) {
-                const { error: insertError } = await db
-                    .from("game_players")
-                    .insert({
-                        game_id: game.id,
-                        player_id: state.player.id,
-                        score: 0
-                    });
-
-                if (insertError) throw insertError;
-            }
-
-            state.game = game;
-            state.mode = "multiplayer";
-
-            await enterRoom(game);
+            notify("Successfully joined room " + code);
 
         } catch (error) {
-            console.error("Join room:", error);
-
-            message(
-                "room-message",
-                error.message || "No se pudo entrar en la sala.",
-                "error"
-            );
-
-        } finally {
-            state.busy = false;
+            notify(error.message, true);
         }
     }
 
-    /* -----------------------------------------------------
-       12. ROOM LOBBY
-    ----------------------------------------------------- */
+    $("create-room").addEventListener("click", createRoom);
+    $("join-room").addEventListener("click", joinRoom);
 
-    async function enterRoom(game) {
-        show("multiplayer-panel");
-        showSection("multiplayer-panel");
+    async function loadRooms() {
+        const target = $("room-list");
 
-        const panel = $("multiplayer-panel");
-
-        let lobby = $("room-lobby");
-
-        if (!lobby) {
-            lobby = document.createElement("div");
-            lobby.id = "room-lobby";
-            lobby.className = "room-lobby";
-
-            const card = panel.querySelector(".panel-card");
-            card.appendChild(lobby);
+        if (!currentUser) {
+            target.textContent = "Log in to see your rooms.";
+            return;
         }
 
-        show(lobby);
-
-        lobby.innerHTML = `
-            <h3>SALA ${escapeHTML(game.code)}</h3>
-            <p>Comparte este código con tus amigos.</p>
-
-            <div class="room-actions">
-                <button id="copy-room-code" class="button button-outline">
-                    COPIAR CÓDIGO
-                </button>
-            </div>
-
-            <h4>JUGADORES CONECTADOS</h4>
-            <div id="room-players">Cargando jugadores...</div>
-
-            <div id="host-controls" class="room-actions"></div>
-            <div id="lobby-status"></div>
-        `;
-
-        $("copy-room-code").addEventListener("click", async () => {
-            try {
-                await navigator.clipboard.writeText(game.code);
-                message("room-message", "Código copiado.", "success");
-            } catch {
-                message(
-                    "room-message",
-                    "No se pudo copiar automáticamente.",
-                    "error"
-                );
-            }
-        });
-
-        if (game.host_id === state.player.id) {
-            $("host-controls").innerHTML = `
-                <button id="start-game-button"
-                    class="button button-primary">
-                    INICIAR PARTIDA
-                </button>
-            `;
-
-            $("start-game-button").addEventListener("click", startMultiplayer);
-        }
-
-        $("host-controls").insertAdjacentHTML(
-            "beforeend",
-            `<button id="leave-room-button" class="button button-outline">
-                ABANDONAR SALA
-            </button>`
-        );
-
-        $("leave-room-button").addEventListener("click", leaveRoom);
-
-        await refreshRoomPlayers();
-        subscribeToGame();
-        startGameSync();
-
-        await refreshGameState();
-    }
-
-    async function refreshRoomPlayers() {
-        if (!state.game) return;
-
-        const { data, error } = await db
-            .from("game_players")
-            .select("player_id,score,players(pseudo)")
-            .eq("game_id", state.game.id)
-            .order("joined_at", { ascending: true });
+        const { data: memberships, error } = await db
+            .from("nexora_room_players")
+            .select("room_id,score,joined_at")
+            .eq("player_id", currentUser.id)
+            .order("joined_at", { ascending: false })
+            .limit(20);
 
         if (error) {
-            console.error("Room players:", error);
+            target.textContent = error.message;
             return;
         }
 
-        state.gamePlayers = data || [];
-
-        const container = $("room-players");
-        if (!container) return;
-
-        if (state.gamePlayers.length === 0) {
-            container.textContent = "Esperando jugadores...";
+        if (!memberships.length) {
+            target.textContent = "You have not joined any rooms yet.";
             return;
         }
 
-        container.innerHTML = state.gamePlayers.map((player, index) => `
-            <div class="room-player">
-                ${index + 1}. ${escapeHTML(
-                    player.players?.pseudo || "Jugador"
-                )}
-                ${player.player_id === state.game.host_id
-                    ? " — ANFITRIÓN" : ""}
+        const ids = memberships.map(item => item.room_id);
+
+        const { data: rooms, error: roomError } = await db
+            .from("nexora_rooms")
+            .select("id,code,status,created_at")
+            .in("id", ids);
+
+        if (roomError) {
+            target.textContent = roomError.message;
+            return;
+        }
+
+        target.innerHTML = rooms.map(room => `
+            <div class="item">
+                <div>
+                    <strong>Room ${safe(room.code)}</strong>
+                    <div class="muted">${safe(room.status)}</div>
+                </div>
+                <span class="pill">ROOM</span>
             </div>
         `).join("");
     }
 
-    /* -----------------------------------------------------
-       13. START MULTIPLAYER
-    ----------------------------------------------------- */
+    /* =========================
+       MISSIONS
+    ========================= */
 
-    async function startMultiplayer() {
-        if (!state.game || state.busy) return;
+    async function loadMissions() {
+        const target = $("mission-list");
 
-        if (state.game.host_id !== state.player.id) {
-            message("room-message", "Solo el anfitrión puede iniciar.");
+        if (!currentUser) {
+            target.textContent = "Log in to view your missions.";
             return;
         }
-
-        state.busy = true;
-
-        const button = $("start-game-button");
-
-        if (button) {
-            button.disabled = true;
-            button.textContent = "INICIANDO...";
-        }
-
-        try {
-            const questions = shuffle(await loadQuestions());
-
-            const selected = questions.slice(
-                0,
-                Math.min(MULTIPLAYER_QUESTIONS, questions.length)
-            );
-
-            if (selected.length < 1) {
-                throw new Error("No hay preguntas disponibles.");
-            }
-
-            const questionIds = selected.map(q => String(q.id));
-
-            const { error } = await db.rpc("nexora_start_game", {
-                p_game_id: state.game.id,
-                p_host_id: state.player.id,
-                p_question_ids: questionIds
-            });
-
-            if (error) throw error;
-
-            await refreshGameState();
-
-        } catch (error) {
-            console.error("Start multiplayer:", error);
-
-            message(
-                "room-message",
-                error.message || "No se pudo iniciar la partida.",
-                "error"
-            );
-
-            if (button) {
-                button.disabled = false;
-                button.textContent = "INICIAR PARTIDA";
-            }
-
-        } finally {
-            state.busy = false;
-        }
-    }
-
-    /* -----------------------------------------------------
-       14. REALTIME + FALLBACK SYNC
-    ----------------------------------------------------- */
-
-    function subscribeToGame() {
-        disconnectGame();
-
-        if (!state.game) return;
-
-        state.gameSubscription = db
-            .channel("nexora-game-" + state.game.id)
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "games",
-                    filter: "id=eq." + state.game.id
-                },
-                () => refreshGameState()
-            )
-            .subscribe();
-
-        state.gamePlayerSubscription = db
-            .channel("nexora-players-" + state.game.id)
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "game_players",
-                    filter: "game_id=eq." + state.game.id
-                },
-                () => refreshRoomPlayers()
-            )
-            .subscribe();
-    }
-
-    function startGameSync() {
-        clearInterval(state.syncInterval);
-
-        state.syncInterval = setInterval(async () => {
-            if (!state.game) return;
-
-            await refreshGameState();
-
-        }, 1200);
-
-        state.timerInterval = setInterval(async () => {
-            if (!state.game || state.mode !== "multiplayer") return;
-
-            if (state.game.status !== "playing") return;
-
-            if (state.tickBusy) return;
-
-            const elapsed = getMultiplayerElapsed();
-
-            if (elapsed >= TIME_LIMIT) {
-                state.tickBusy = true;
-
-                try {
-                    await db.rpc("nexora_tick_game", {
-                        p_game_id: state.game.id
-                    });
-
-                    await refreshGameState();
-
-                } catch (error) {
-                    console.error("Game timer:", error);
-
-                } finally {
-                    state.tickBusy = false;
-                }
-            }
-
-        }, 500);
-    }
-
-    /* -----------------------------------------------------
-       15. GAME STATE
-    ----------------------------------------------------- */
-
-    async function refreshGameState() {
-        if (!state.game) return;
-
-        try {
-            const { data, error } = await db
-                .from("games")
-                .select("*")
-                .eq("id", state.game.id)
-                .single();
-
-            if (error) throw error;
-
-            const previousStatus = state.game.status;
-            const previousQuestion = state.game.current_question;
-
-            state.game = data;
-
-            if (data.status === "waiting") {
-                if (previousStatus !== "waiting") {
-                    await refreshRoomPlayers();
-                }
-
-                return;
-            }
-
-            if (data.status === "playing") {
-                if (previousStatus !== "playing" ||
-                    previousQuestion !== data.current_question ||
-                    !state.questions.length) {
-
-                    await loadMultiplayerQuestion();
-                }
-
-                updateMultiplayerTimer();
-
-                return;
-            }
-
-            if (data.status === "finished") {
-                await finishMultiplayer();
-            }
-
-        } catch (error) {
-            console.error("Game sync:", error);
-        }
-    }
-
-    /* -----------------------------------------------------
-       16. MULTIPLAYER QUESTIONS
-    ----------------------------------------------------- */
-
-    async function loadMultiplayerQuestion() {
-        if (!state.game) return;
-
-        const index = Number(state.game.current_question || 0);
-        const ids = state.game.question_ids || [];
-
-        if (!ids[index]) return;
-
-        const token = ++state.questionToken;
-
-        state.answered = false;
 
         const { data, error } = await db
-            .from("questions")
-            .select("id,category,question,options,explanation")
-            .eq("id", ids[index])
-            .single();
+            .from("nexora_mission_claims")
+            .select("mission_id")
+            .eq("player_id", currentUser.id);
 
         if (error) {
-            console.error("Multiplayer question:", error);
+            target.textContent = error.message;
             return;
         }
 
-        if (token !== state.questionToken) return;
+        const completed = new Set(
+            (data || []).map(item => item.mission_id)
+        );
 
-        const question = {
-            ...data,
-            options: normalizeOptions(data.options)
+        target.innerHTML = missions.map(mission => `
+            <div class="item">
+                <div>
+                    <strong>${safe(mission.name)}</strong>
+                    <div class="muted">${safe(mission.description)}</div>
+                    <div class="muted">Reward: ${mission.xp} XP</div>
+                </div>
+                <span class="pill">
+                    ${completed.has(mission.id) ? "CLAIMED" : "AVAILABLE"}
+                </span>
+            </div>
+        `).join("");
+    }
+
+    /* =========================
+       INITIALIZATION
+    ========================= */
+
+    function initializeSupabase() {
+        const script = document.createElement("script");
+
+        script.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+
+        script.onload = async () => {
+            try {
+                db = window.supabase.createClient(
+                    CONFIG.SUPABASE_URL,
+                    CONFIG.SUPABASE_ANON_KEY
+                );
+
+                const { data, error } = await db.auth.getSession();
+
+                if (error) throw error;
+
+                currentUser = data.session?.user || null;
+
+                if (currentUser) {
+                    await loadProfile();
+                    await loadRooms();
+                }
+
+                await loadRanking();
+
+                notify("NEXORA connected to Supabase.");
+
+                db.auth.onAuthStateChange((_event, session) => {
+                    currentUser = session?.user || null;
+
+                    // Run database operations outside the auth callback.
+                    Promise.resolve().then(async () => {
+                        try {
+                            await loadProfile();
+                            await loadRooms();
+
+                            if (currentTab === "missions") {
+                                await loadMissions();
+                            }
+                        } catch (error) {
+                            notify(error.message, true);
+                        }
+                    });
+                });
+
+            } catch (error) {
+                notify("Supabase error: " + error.message, true);
+            }
         };
 
-        state.questions = [question];
-        state.currentQuestion = index;
+        script.onerror = () => {
+            notify("Could not load Supabase. Check your internet connection.", true);
+        };
 
-        state.questionStartedAt = state.game.question_started_at;
-
-        setText(
-            "game-progress",
-            `PREGUNTA ${index + 1} / ${ids.length}`
-        );
-
-        setText("game-category", question.category || "GENERAL");
-        setText("question-text", question.question);
-        setText("current-score", state.player ? state.score : 0);
-
-        clearMessage("answer-feedback");
-
-        const container = $("answer-options");
-        container.innerHTML = "";
-
-        question.options.forEach((option, optionIndex) => {
-            const button = document.createElement("button");
-
-            button.className = "answer-option";
-            button.textContent = option;
-
-            button.addEventListener("click", () => {
-                submitMultiplayerAnswer(optionIndex);
-            });
-
-            container.appendChild(button);
-        });
-
-        show("game-panel");
-        showSection("game-panel");
-
-        updateMultiplayerTimer();
+        document.head.appendChild(script);
     }
 
-    function getMultiplayerElapsed() {
-        if (!state.questionStartedAt) return 0;
-
-        const started = new Date(state.questionStartedAt).getTime();
-
-        return Math.max(0, (Date.now() - started) / 1000);
-    }
-
-    function updateMultiplayerTimer() {
-        const elapsed = getMultiplayerElapsed();
-
-        const remaining = Math.max(
-            0,
-            TIME_LIMIT - Math.floor(elapsed)
-        );
-
-        setText("game-timer", remaining);
-    }
-
-    /* -----------------------------------------------------
-       17. SUBMIT MULTIPLAYER ANSWER
-    ----------------------------------------------------- */
-
-    async function submitMultiplayerAnswer(answerIndex) {
-        if (!state.game || state.answered || state.busy) return;
-
-        if (state.game.status !== "playing") return;
-
-        state.answered = true;
-        state.busy = true;
-
-        const buttons = $("answer-options").querySelectorAll("button");
-
-        buttons.forEach((button, index) => {
-            button.disabled = true;
-
-            if (index === answerIndex) {
-                button.classList.add("selected");
-            }
-        });
-
-        try {
-            const { data, error } = await db.rpc("nexora_submit_answer", {
-                p_game_id: state.game.id,
-                p_player_id: state.player.id,
-                p_question_index: Number(state.game.current_question),
-                p_answer_index: answerIndex
-            });
-
-            if (error) throw error;
-
-            if (data && data.points !== undefined) {
-                state.score += Number(data.points || 0);
-
-                setText("current-score", state.score);
-
-                message(
-                    "answer-feedback",
-                    data.correct
-                        ? `¡CORRECTO! +${data.points} PUNTOS`
-                        : "RESPUESTA INCORRECTA",
-                    data.correct ? "success" : "error"
-                );
-
-            } else {
-                message(
-                    "answer-feedback",
-                    "Respuesta enviada. Esperando a los demás jugadores."
-                );
-            }
-
-            await refreshGameState();
-
-        } catch (error) {
-            console.error("Multiplayer answer:", error);
-
-            state.answered = false;
-
-            buttons.forEach(button => button.disabled = false);
-
-            message(
-                "answer-feedback",
-                error.message || "No se pudo enviar la respuesta.",
-                "error"
-            );
-
-        } finally {
-            state.busy = false;
-        }
-    }
-
-    /* -----------------------------------------------------
-       18. FINISH MULTIPLAYER
-    ----------------------------------------------------- */
-
-    async function finishMultiplayer() {
-        stopTimers();
-
-        await refreshRoomPlayers();
-
-        const { data } = await db
-            .from("game_players")
-            .select("player_id,score,players(pseudo)")
-            .eq("game_id", state.game.id)
-            .order("score", { ascending: false });
-
-        const results = data || [];
-
-        const container = $("answer-options");
-
-        container.innerHTML = `
-            <div class="result-panel">
-                <h2>PARTIDA FINALIZADA</h2>
-                <p>Clasificación de la arena</p>
-
-                ${results.map((player, index) => `
-                    <div class="ranking-row">
-                        <span>${index + 1}</span>
-                        <span>${escapeHTML(
-                            player.players?.pseudo || "Jugador"
-                        )}</span>
-                        <strong>
-                            ${Number(player.score || 0).toLocaleString("es-ES")}
-                        </strong>
-                    </div>
-                `).join("")}
-
-                <button id="finish-return" class="button button-primary">
-                    VOLVER AL INICIO
-                </button>
-            </div>
-        `;
-
-        setText("game-progress", "RESULTADOS");
-        setText("game-category", "FINAL");
-        setText("game-timer", "FIN");
-        setText("question-text", "La arena ha terminado.");
-
-        $("finish-return").addEventListener("click", () => {
-            resetGameState();
-
-            hide("game-panel");
-            hide("multiplayer-panel");
-
-            showSection("home");
-        });
-
-        await refreshRanking();
-    }
-
-    /* -----------------------------------------------------
-       19. LEAVE ROOM
-    ----------------------------------------------------- */
-
-    async function leaveRoom() {
-        if (!state.game) return;
-
-        if (!confirm("¿Seguro que quieres abandonar la sala?")) return;
-
-        const gameId = state.game.id;
-        const isHost = state.game.host_id === state.player.id;
-
-        stopTimers();
-        disconnectGame();
-
-        try {
-            await db
-                .from("game_players")
-                .delete()
-                .eq("game_id", gameId)
-                .eq("player_id", state.player.id);
-
-            if (isHost) {
-                await db
-                    .from("games")
-                    .update({ status: "cancelled" })
-                    .eq("id", gameId);
-            }
-
-        } catch (error) {
-            console.error("Leave room:", error);
-        }
-
-        resetGameState();
-
-        hide("game-panel");
-
-        const lobby = $("room-lobby");
-        if (lobby) hide(lobby);
-
-        message("room-message", "Has abandonado la sala.", "success");
-
-        showSection("multiplayer-panel");
-    }
-
-    /* -----------------------------------------------------
-       20. NAVIGATION
-    ----------------------------------------------------- */
-
-    function initializeNavigation() {
-        document.querySelectorAll(".nav-link").forEach(link => {
-            link.addEventListener("click", () => {
-                document.querySelectorAll(".nav-link")
-                    .forEach(item => item.classList.remove("active"));
-
-                link.classList.add("active");
-            });
-        });
-
-        const rankingButton = $("ranking-button");
-
-        if (rankingButton) {
-            rankingButton.addEventListener("click", () => {
-                refreshRanking();
-                showSection("ranking");
-            });
-        }
-
-        const onlineButton = $("online-button");
-        const multiplayerButton = $("multiplayer-button");
-
-        if (onlineButton) {
-            onlineButton.addEventListener("click", openMultiplayer);
-        }
-
-        if (multiplayerButton) {
-            multiplayerButton.addEventListener("click", openMultiplayer);
-        }
-
-        const playButton = $("play-button");
-        const soloButton = $("solo-button");
-
-        if (playButton) {
-            playButton.addEventListener("click", startSolo);
-        }
-
-        if (soloButton) {
-            soloButton.addEventListener("click", startSolo);
-        }
-
-        const createButton = $("create-room-button");
-
-        if (createButton) {
-            createButton.addEventListener("click", createRoom);
-        }
-
-        const joinButton = $("join-room-button");
-
-        if (joinButton) {
-            joinButton.addEventListener("click", joinRoom);
-        }
-
-        const loginButton = $("login-button");
-
-        if (loginButton) {
-            loginButton.addEventListener("click", () => {
-                if (state.player) {
-                    logout();
-                } else {
-                    openLoginModal();
-                }
-            });
-        }
-
-        const roomInput = $("room-code");
-
-        if (roomInput) {
-            roomInput.addEventListener("input", () => {
-                roomInput.value = roomInput.value
-                    .toUpperCase()
-                    .replace(/[^A-Z0-9]/g, "")
-                    .slice(0, 6);
-            });
-
-            roomInput.addEventListener("keydown", event => {
-                if (event.key === "Enter") joinRoom();
-            });
-        }
-    }
-
-    /* -----------------------------------------------------
-       21. INITIALIZATION
-    ----------------------------------------------------- */
-
-    async function initialize() {
-        console.log("NEXORA 5.0 — Initializing...");
-
-        restoreSession();
-        initializeNavigation();
-        createLoginModal();
-
-        await checkConnection();
-
-        await refreshStatistics();
-        await refreshRanking();
-
-        console.log("NEXORA 5.0 — Ready.");
-
-        setInterval(checkConnection, 30000);
-        setInterval(refreshStatistics, 60000);
-        setInterval(refreshRanking, 60000);
-    }
-
-    initialize();
+    initializeSupabase();
 
 })();
-
