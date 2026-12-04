@@ -3,7 +3,7 @@
    ========================================== */
 
 window.NEXORA_CONFIG = {
-    SUPABASE_URL: "Phttps://aouvxycypbeuhupkmuoi.supabase.co",
+    SUPABASE_URL: "https://aouvxycypbeuhupkmuoi.supabase.co",
     SUPABASE_ANON_KEY: "sb_secret_xoHNH8tY0u27PMN0VRgBnw_ySJ0QgZa",
 
     APP_NAME: "NEXORA",
